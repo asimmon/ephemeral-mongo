@@ -66,11 +66,7 @@ internal static class MongoExecutableDownloader
             var releasesCacheFilePath = Path.Combine(AppDataDirectory.RootPath, "bin", MongodExeFileNameWithoutExt, "current.json");
             var (mongodVersions, checkedAtUtc) = await ReleaseInformationCache.GetMongodVersionsAsync(options, releasesCacheFilePath, cancellationToken).ConfigureAwait(false);
 
-            var mongodVersion = mongodVersions.Versions.FirstOrDefault(x => x.ProductionRelease && x.Version.StartsWith(majorVersion.ToString(CultureInfo.InvariantCulture) + ".", StringComparison.Ordinal))
-                ?? throw new EphemeralMongoException($"Could not find a production release for MongoDB major version {majorVersion}");
-
-            var mongodDownload = mongodVersion.Downloads.SingleOrDefault(x => x.Architecture == architecture && x.Edition == edition && x.Target == target)
-                ?? throw new EphemeralMongoException($"Could not find a production release for MongoDB architecture {architecture}, edition {edition}, and target {target}");
+            var (mongodVersion, mongodDownload) = SelectMongodRelease(mongodVersions, majorVersion, architecture, edition, target);
 
             var versionDirName = DownloadReleaseHelper.GetVersionDirectoryName(mongodVersion.Version);
             var exeDirPath = Path.Combine(baseExeDirPath, versionDirName);
@@ -137,6 +133,33 @@ internal static class MongoExecutableDownloader
         {
             SharedMutex.Release(baseExeDirName);
         }
+    }
+
+    // A release can be published without builds for every platform (for example 6.0.30 has no macOS build), so the newest release that has a matching download is used
+    internal static (MongoVersionDto Version, MongoDownloadDto Download) SelectMongodRelease(MongoVersionsDto mongodVersions, int majorVersion, string architecture, string edition, string target)
+    {
+        var versionPrefix = majorVersion.ToString(CultureInfo.InvariantCulture) + ".";
+        var hasProductionRelease = false;
+
+        foreach (var mongodVersion in mongodVersions.Versions)
+        {
+            if (!mongodVersion.ProductionRelease || !mongodVersion.Version.StartsWith(versionPrefix, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            hasProductionRelease = true;
+
+            var mongodDownload = mongodVersion.Downloads.SingleOrDefault(x => x.Architecture == architecture && x.Edition == edition && x.Target == target);
+            if (mongodDownload != null)
+            {
+                return (mongodVersion, mongodDownload);
+            }
+        }
+
+        throw new EphemeralMongoException(hasProductionRelease
+            ? $"Could not find a production release for MongoDB architecture {architecture}, edition {edition}, and target {target}"
+            : $"Could not find a production release for MongoDB major version {majorVersion}");
     }
 
     public static async Task<(string MongoImportExePath, string MongoExportExePath)> DownloadMongoToolsAsync(MongoRunnerOptions options, CancellationToken cancellationToken)
