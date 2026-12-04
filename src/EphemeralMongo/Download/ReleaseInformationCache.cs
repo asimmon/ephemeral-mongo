@@ -8,6 +8,8 @@ namespace EphemeralMongo.Download;
 internal static class ReleaseInformationCache
 {
     internal const string MongodReleasesUrl = "https://downloads.mongodb.org/current.json";
+    // Unlike current.json, which only lists the latest release of each series, this document lists every release (about 50 MB)
+    internal const string AllMongodReleasesUrl = "https://downloads.mongodb.org/full.json";
     internal const string ToolsReleasesUrl = "https://downloads.mongodb.org/tools/db/release.json";
 
     // These documents are small, so each attempt must complete quickly. A hanging server would otherwise hold the lock for minutes.
@@ -27,6 +29,11 @@ internal static class ReleaseInformationCache
     public static Task<(MongoVersionsDto Versions, DateTime? FetchedAtUtc)> GetMongodVersionsAsync(MongoRunnerOptions options, string cacheFilePath, CancellationToken cancellationToken)
     {
         return GetAsync<MongoVersionsDto>(options, MongodReleasesUrl, cacheFilePath, HasMongodVersions, cancellationToken);
+    }
+
+    public static Task<(MongoVersionsDto Versions, DateTime? FetchedAtUtc)> GetAllMongodVersionsAsync(MongoRunnerOptions options, string cacheFilePath, CancellationToken cancellationToken)
+    {
+        return GetAsync<MongoVersionsDto>(options, AllMongodReleasesUrl, cacheFilePath, HasMongodVersions, cancellationToken);
     }
 
     public static Task<(ToolsVersionsDto Versions, DateTime? FetchedAtUtc)> GetToolsVersionsAsync(MongoRunnerOptions options, string cacheFilePath, CancellationToken cancellationToken)

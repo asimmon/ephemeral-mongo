@@ -66,11 +66,17 @@ internal static class MongoExecutableDownloader
             var releasesCacheFilePath = Path.Combine(AppDataDirectory.RootPath, "bin", MongodExeFileNameWithoutExt, "current.json");
             var (mongodVersions, checkedAtUtc) = await ReleaseInformationCache.GetMongodVersionsAsync(options, releasesCacheFilePath, cancellationToken).ConfigureAwait(false);
 
-            var mongodVersion = mongodVersions.Versions.FirstOrDefault(x => x.ProductionRelease && x.Version.StartsWith(majorVersion.ToString(CultureInfo.InvariantCulture) + ".", StringComparison.Ordinal))
-                ?? throw new EphemeralMongoException($"Could not find a production release for MongoDB major version {majorVersion}");
+            var release = TrySelectMongodRelease(mongodVersions, majorVersion, architecture, edition, target, out _);
+            if (release == null)
+            {
+                // current.json only lists the latest release of each series, which can be missing builds for some platforms (6.0.30 has no macOS build).
+                // The complete list is much bigger, so it's only used when needed.
+                var allReleasesCacheFilePath = Path.Combine(AppDataDirectory.RootPath, "bin", MongodExeFileNameWithoutExt, "full.json");
+                var (allMongodVersions, _) = await ReleaseInformationCache.GetAllMongodVersionsAsync(options, allReleasesCacheFilePath, cancellationToken).ConfigureAwait(false);
+                release = SelectMongodRelease(allMongodVersions, majorVersion, architecture, edition, target);
+            }
 
-            var mongodDownload = mongodVersion.Downloads.SingleOrDefault(x => x.Architecture == architecture && x.Edition == edition && x.Target == target)
-                ?? throw new EphemeralMongoException($"Could not find a production release for MongoDB architecture {architecture}, edition {edition}, and target {target}");
+            var (mongodVersion, mongodDownload) = release.Value;
 
             var versionDirName = DownloadReleaseHelper.GetVersionDirectoryName(mongodVersion.Version);
             var exeDirPath = Path.Combine(baseExeDirPath, versionDirName);
@@ -137,6 +143,44 @@ internal static class MongoExecutableDownloader
         {
             SharedMutex.Release(baseExeDirName);
         }
+    }
+
+    // A release can be published without builds for every platform (for example 6.0.30 has no macOS build), so the newest release that has a matching download is used
+    internal static (MongoVersionDto Version, MongoDownloadDto Download) SelectMongodRelease(MongoVersionsDto mongodVersions, int majorVersion, string architecture, string edition, string target)
+    {
+        var release = TrySelectMongodRelease(mongodVersions, majorVersion, architecture, edition, target, out var hasProductionRelease);
+        if (release != null)
+        {
+            return release.Value;
+        }
+
+        throw new EphemeralMongoException(hasProductionRelease
+            ? $"Could not find a production release for MongoDB architecture {architecture}, edition {edition}, and target {target}"
+            : $"Could not find a production release for MongoDB major version {majorVersion}");
+    }
+
+    internal static (MongoVersionDto Version, MongoDownloadDto Download)? TrySelectMongodRelease(MongoVersionsDto mongodVersions, int majorVersion, string architecture, string edition, string target, out bool hasProductionRelease)
+    {
+        var versionPrefix = majorVersion.ToString(CultureInfo.InvariantCulture) + ".";
+        hasProductionRelease = false;
+
+        foreach (var mongodVersion in mongodVersions.Versions)
+        {
+            if (!mongodVersion.ProductionRelease || !mongodVersion.Version.StartsWith(versionPrefix, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            hasProductionRelease = true;
+
+            var mongodDownload = mongodVersion.Downloads.SingleOrDefault(x => x.Architecture == architecture && x.Edition == edition && x.Target == target);
+            if (mongodDownload != null)
+            {
+                return (mongodVersion, mongodDownload);
+            }
+        }
+
+        return null;
     }
 
     public static async Task<(string MongoImportExePath, string MongoExportExePath)> DownloadMongoToolsAsync(MongoRunnerOptions options, CancellationToken cancellationToken)
