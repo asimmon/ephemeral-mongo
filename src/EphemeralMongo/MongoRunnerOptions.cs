@@ -43,6 +43,7 @@ public sealed class MongoRunnerOptions
         this.UseSingleNodeReplicaSet = options.UseSingleNodeReplicaSet;
         this.StandardOutputLogger = options.StandardOutputLogger;
         this.StandardErrorLogger = options.StandardErrorLogger;
+        this.KillMongoProcessesWhenCurrentProcessExits = options.KillMongoProcessesWhenCurrentProcessExits;
         this.ReplicaSetName = options.ReplicaSetName;
         this.RootDataDirectoryPath = options.RootDataDirectoryPath;
     }
@@ -171,6 +172,18 @@ public sealed class MongoRunnerOptions
         get => this._newVersionCheckTimeout;
         set => this._newVersionCheckTimeout = value >= TimeSpan.Zero ? value : throw new ArgumentOutOfRangeException(nameof(this.NewVersionCheckTimeout));
     }
+
+    /// <summary>
+    /// Whether the MongoDB processes are killed when the current process exits, even if it crashes or is killed.
+    /// Disable it if it causes MongoDB processes to fail. Default is <c>true</c>.
+    /// </summary>
+    /// <remarks>
+    /// This is not supported on .NET Framework. On Linux with .NET 10 and earlier, this relies on <c>setpriv</c> from util-linux when available.
+    /// Otherwise, and on macOS, a shell started once kills them when the current process exits.
+    /// On Windows with .NET 10 and earlier, the current process is assigned to a job object, so once a runner enables it,
+    /// it applies to all MongoDB processes started afterward by the current process.
+    /// </remarks>
+    public bool KillMongoProcessesWhenCurrentProcessExits { get; set; } = true;
 
     // Internal properties start here
     internal string ReplicaSetName { get; set; } = "singleNodeReplSet";

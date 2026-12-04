@@ -23,7 +23,7 @@ internal sealed class MongoImportExportProcess : BaseMongoProcess
 
         try
         {
-            this.Process.Start();
+            this.StartProcess();
 
             this.Process.BeginOutputReadLine();
             this.Process.BeginErrorReadLine();
@@ -56,7 +56,7 @@ internal sealed class MongoImportExportProcess : BaseMongoProcess
     private EphemeralMongoException CreateExceptionFromFailedProcessExit()
     {
         var exitCode = this.Process.ExitCode;
-        var processDescription = $"{this.Process.StartInfo.FileName} {this.Process.StartInfo.Arguments}";
+        var processDescription = this.ProcessDescription;
 
         string output;
         lock (this._output)
@@ -65,8 +65,9 @@ internal sealed class MongoImportExportProcess : BaseMongoProcess
         }
 
         var outputMessage = string.IsNullOrWhiteSpace(output) ? string.Empty : $" Output: {output}";
+        var troubleshootingMessage = this.GetKillOnParentExitTroubleshootingMessage(output);
 
-        return new EphemeralMongoException($"The MongoDB process '{processDescription}' failed with exit code {exitCode}.{outputMessage}");
+        return new EphemeralMongoException($"The MongoDB process '{processDescription}' failed with exit code {exitCode}.{troubleshootingMessage}{outputMessage}");
     }
 
     private void OnDataReceivedCaptureOutput(object sender, DataReceivedEventArgs args)

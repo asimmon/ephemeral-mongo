@@ -1,5 +1,4 @@
-﻿using System.ComponentModel;
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Text;
@@ -76,7 +75,7 @@ internal sealed class MongodProcess : BaseMongoProcess
 
         try
         {
-            await this.Process.StartProcessWithRetryAsync(cancellationToken).ConfigureAwait(false);
+            this.StartProcess();
 
             this.Process.BeginOutputReadLine();
             this.Process.BeginErrorReadLine();
@@ -124,18 +123,19 @@ internal sealed class MongodProcess : BaseMongoProcess
     private EphemeralMongoException CreateExceptionFromUnexpectedProcessExit()
     {
         var exitCode = (uint)this.Process.ExitCode;
-        var processDescription = $"{this.Process.StartInfo.FileName} {this.Process.StartInfo.Arguments}";
+        var processDescription = this.ProcessDescription;
         var startupErrors = this._startupErrors.ToString();
         var startupErrorsMessage = string.IsNullOrWhiteSpace(startupErrors) ? string.Empty : $" Output: {startupErrors}";
+        var troubleshootingMessage = this.GetKillOnParentExitTroubleshootingMessage(startupErrors);
 
         var message = exitCode switch
         {
-            0 => $"The MongoDB process '{processDescription}' exited unexpectedly.{startupErrorsMessage}",
+            0 => $"The MongoDB process '{processDescription}' exited unexpectedly.{troubleshootingMessage}{startupErrorsMessage}",
 
             // Happens on Windows for MongoDB Enterprise edition when sasl2.dll is missing
             STATUS_DLL_NOT_FOUND => $"The MongoDB process '{processDescription}' exited unexpectedly with code {exitCode}. This is likely due to a missing DLL.{startupErrorsMessage}",
 
-            _ => $"The MongoDB process '{processDescription}' exited unexpectedly with code {exitCode}.{startupErrorsMessage}"
+            _ => $"The MongoDB process '{processDescription}' exited unexpectedly with code {exitCode}.{troubleshootingMessage}{startupErrorsMessage}"
         };
 
         return EphemeralMongoException.FromProcessExit(message, exitCode);
@@ -315,36 +315,6 @@ internal sealed class MongodProcess : BaseMongoProcess
         if (args.Data != null)
         {
             this._startupErrors.AppendLine(args.Data);
-        }
-    }
-}
-
-file static class ProcessExtensions
-{
-    [SuppressMessage("Usage", "CA2249:Consider using \'string.Contains\' instead of \'string.IndexOf\'", Justification = "Not worth it due to multi-targeting")]
-    public static async Task StartProcessWithRetryAsync(this Process process, CancellationToken cancellationToken)
-    {
-        const int maxAttempts = 3;
-        const int retryDelayMs = 50;
-
-        for (var attempt = 1; attempt <= maxAttempts; attempt++)
-        {
-            try
-            {
-                process.Start();
-                return;
-            }
-            // This exception rarely happens on Linux in CI during tests with high concurrency
-            // System.ComponentModel.Win32Exception : An error occurred trying to start process '<omitted>/mongod' with working directory '<omitted>'. Text file busy
-            catch (Win32Exception ex) when (ex.Message.IndexOf("text file busy", StringComparison.OrdinalIgnoreCase) >= 0)
-            {
-                if (attempt == maxAttempts)
-                {
-                    throw;
-                }
-
-                await Task.Delay(retryDelayMs, cancellationToken).ConfigureAwait(false);
-            }
         }
     }
 }

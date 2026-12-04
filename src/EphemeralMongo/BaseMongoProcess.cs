@@ -1,20 +1,28 @@
 using System.Diagnostics;
 using System.Text;
+using EphemeralMongo.KillOnParentExit;
 
 namespace EphemeralMongo;
 
 internal abstract class BaseMongoProcess : IMongoProcess
 {
+    private readonly string _executablePath;
+    private readonly IKillOnParentExitStrategy _killOnParentExit;
+
     protected BaseMongoProcess(MongoRunnerOptions options, string executablePath, string[] arguments)
     {
+        this._executablePath = executablePath;
         this.Options = options;
 
-        NativeMethods.EnsureMongoProcessesAreKilledWhenCurrentProcessIsKilled();
+        var joinedArguments = string.Join(" ", arguments);
+
+        // Not taken from the start info, which can be changed to start the process through setpriv
+        this.ProcessDescription = $"{executablePath} {joinedArguments}";
 
         var processStartInfo = new ProcessStartInfo
         {
             FileName = executablePath,
-            Arguments = string.Join(" ", arguments),
+            Arguments = joinedArguments,
             CreateNoWindow = true,
             UseShellExecute = false,
             RedirectStandardOutput = true,
@@ -22,6 +30,8 @@ internal abstract class BaseMongoProcess : IMongoProcess
             StandardOutputEncoding = Encoding.UTF8,
             StandardErrorEncoding = Encoding.UTF8,
         };
+
+        this._killOnParentExit = KillOnParentExitStrategies.Configure(processStartInfo, options.KillMongoProcessesWhenCurrentProcessExits);
 
         this.Process = new Process
         {
@@ -36,6 +46,18 @@ internal abstract class BaseMongoProcess : IMongoProcess
     protected MongoRunnerOptions Options { get; }
 
     protected Process Process { get; }
+
+    protected string ProcessDescription { get; }
+
+    protected void StartProcess()
+    {
+        this._killOnParentExit.Start(this.Process, this._executablePath);
+    }
+
+    protected string GetKillOnParentExitTroubleshootingMessage(string output)
+    {
+        return this._killOnParentExit.GetTroubleshootingMessage(this.Process.ExitCode, output);
+    }
 
     private void OnOutputDataReceivedForLogging(object sender, DataReceivedEventArgs args)
     {
