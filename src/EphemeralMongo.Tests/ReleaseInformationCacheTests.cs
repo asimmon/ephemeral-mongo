@@ -333,6 +333,22 @@ public sealed class ReleaseInformationCacheTests(ITestContextAccessor testContex
         Assert.False(File.Exists(this.CacheFilePath));
     }
 
+    [Fact]
+    public async Task GetAllMongodVersionsAsync_RequestsCompleteReleaseList()
+    {
+        var requestedUrls = new List<string?>();
+        var handler = new FakeHttpMessageHandler(request =>
+        {
+            requestedUrls.Add(request.RequestUri?.ToString());
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(CreateDocument("6.0.29")) };
+        });
+
+        var (versions, _) = await ReleaseInformationCache.GetAllMongodVersionsAsync(CreateOptions(handler, TimeSpan.FromDays(1)), this.CacheFilePath, this.CancellationToken);
+
+        Assert.Equal("6.0.29", Assert.Single(versions.Versions).Version);
+        Assert.Equal(ReleaseInformationCache.AllMongodReleasesUrl, Assert.Single(requestedUrls));
+    }
+
     public void Dispose()
     {
         Directory.Delete(this._cacheDirPath, recursive: true);
