@@ -20,7 +20,7 @@ jobs:
       security-events: write
 
     container:
-      image: semgrep/semgrep:1.187.0
+      image: semgrep/semgrep:1.188.0
 
     steps:
       - name: Checkout all commits and tags
