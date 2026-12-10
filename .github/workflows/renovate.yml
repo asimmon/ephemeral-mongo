@@ -18,7 +18,7 @@ jobs:
       # Renovate runs from its Docker image, which bundles its locked dependencies, instead of installing the latest npm package and its dependency tree.
       # The image is pinned to an exact version and digest, which Renovate's github-actions manager keeps up to date like any other dependency.
       - name: Renovate
-        uses: renovatebot/github-action@6ade2f452bcca36cb9f578a9ca21cb1f16894fa5 # v48.0.1
+        uses: renovatebot/github-action@0f8f1d776438c9c3eac685549bef128e74fc332d # v48.0.2
         with:
           configurationFile: renovate.json
           token: ${{ secrets.RENOVATE_TOKEN }}
